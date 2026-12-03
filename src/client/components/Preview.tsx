@@ -7,6 +7,7 @@ import { rewriteLocalAssets } from "../assets.js";
 import { initMermaid, renderMermaidBlocks } from "../mermaid.js";
 import { renderD2Blocks } from "../d2.js";
 import { getHighlighter } from "../highlight.js";
+import { CanvasView } from "./CanvasView.js";
 import { THEMES } from "../themes.js";
 
 interface Config {
@@ -343,6 +344,15 @@ export function Preview({
           className="preview-iframe"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
         />
+      </div>
+    );
+  }
+
+  // JSON Canvas 白板展示：复用 React Flow 无限画布
+  if (file.fileType === "canvas") {
+    return (
+      <div className="preview__body preview__body--fill">
+        <CanvasView file={file} settings={settings} />
       </div>
     );
   }

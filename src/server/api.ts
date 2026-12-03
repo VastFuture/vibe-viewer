@@ -4,13 +4,15 @@ import path from "node:path";
 export const DEFAULT_MARKDOWN_EXTENSIONS = [".md", ".mdx", ".markdown"];
 export const DEFAULT_IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".bmp"];
 export const DEFAULT_HTML_EXTENSIONS = [".html", ".htm"];
+export const DEFAULT_CANVAS_EXTENSIONS = [".canvas"];
 export const DEFAULT_EXTENSIONS = [
   ...DEFAULT_MARKDOWN_EXTENSIONS,
   ...DEFAULT_HTML_EXTENSIONS,
   ...DEFAULT_IMAGE_EXTENSIONS,
+  ...DEFAULT_CANVAS_EXTENSIONS,
 ];
 
-export type FileViewerType = "markdown" | "image" | "html" | "text";
+export type FileViewerType = "markdown" | "image" | "html" | "text" | "canvas";
 
 export function normalizeExtensions(exts: string[] | string): string[] {
   const rawList = Array.isArray(exts) ? exts : exts.split(/[,;\s]+/);
@@ -34,6 +36,9 @@ export function getFileViewerType(absPath: string): FileViewerType {
   }
   if (DEFAULT_MARKDOWN_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
     return "markdown";
+  }
+  if (DEFAULT_CANVAS_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+    return "canvas";
   }
   return "text";
 }
@@ -77,7 +82,7 @@ export function isMarkdownPath(absPath: string, extensions = DEFAULT_EXTENSIONS)
   return extensions.some((ext) => lower.endsWith(ext));
 }
 
-function isSubpath(rootAbs: string, targetAbs: string) {
+export function isSubpath(rootAbs: string, targetAbs: string) {
   const rel = path.relative(rootAbs, targetAbs);
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 }

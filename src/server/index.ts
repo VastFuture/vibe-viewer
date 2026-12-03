@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer, WebSocket } from "ws";
-import { buildTree, readMarkdownFile, isMarkdownPath, DEFAULT_EXTENSIONS, normalizeExtensions } from "./api.js";
+import { buildTree, readMarkdownFile, isMarkdownPath, isSubpath, DEFAULT_EXTENSIONS, normalizeExtensions } from "./api.js";
 import { createWatcher } from "./watcher.js";
 import { D2RenderError, renderD2, stopD2Renders, validateD2Source } from "./d2.js";
 
@@ -98,6 +98,28 @@ export async function startServer({ rootAbs, extensions, d2Renderer = renderD2 }
       res.json(file);
     } catch (err) {
       res.status(404).json({ error: String(err) });
+    }
+  });
+
+  app.post("/api/save-canvas", async (req, res) => {
+    const p = String(req.body?.path ?? "");
+    const content = req.body?.content;
+    if (!p || typeof content !== "string") {
+      return res.status(400).json({ error: "缺少 path 或 content" });
+    }
+    const absPath = path.resolve(p);
+    if (!absPath.toLowerCase().endsWith(".canvas")) {
+      return res.status(400).json({ error: "只允许保存 .canvas 文件" });
+    }
+    if (!isSubpath(rootNorm, absPath)) {
+      return res.status(403).json({ error: "path 不在根目录内" });
+    }
+    try {
+      await fs.writeFile(absPath, content, "utf8");
+      watcher.addFile(absPath);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
     }
   });
 

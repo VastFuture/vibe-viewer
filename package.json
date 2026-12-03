@@ -28,6 +28,7 @@
     "install:global": "npm run build && npm install -g ."
   },
   "dependencies": {
+    "@xyflow/react": "^13.0.3",
     "chokidar": "^4.0.3",
     "dompurify": "^3.2.4",
     "express": "^5.1.0",

@@ -29,6 +29,7 @@ try {
   assert.ok(config.extensions.includes(".md"), "extensions should include .md");
   assert.ok(config.extensions.includes(".html"), "extensions should include .html");
   assert.ok(config.extensions.includes(".png"), "extensions should include .png");
+  assert.ok(config.extensions.includes(".canvas"), "extensions should include .canvas");
   console.log("✓ Test 1 passed: /api/config returned valid defaults (including .html and .png)");
 
   // Test 2: /api/tree GET includes markdown, png, svg
@@ -92,7 +93,49 @@ try {
     await fs.unlink(tempHtmlPath).catch(() => {});
   }
 
-  // Test 7: /api/config POST dynamic extension update
+  // Test 7: JSON Canvas file type + save endpoint
+  const tempCanvasPath = path.join(rootAbs, "temp_test_board.canvas");
+  const board = {
+    nodes: [{ id: "a", type: "text", x: 0, y: 0, width: 200, height: 100, text: "hello" }],
+    edges: [],
+  };
+  await fs.writeFile(tempCanvasPath, JSON.stringify(board, null, "\t"), "utf8");
+  try {
+    const cfRes = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent(tempCanvasPath)}`);
+    assert.equal(cfRes.status, 200);
+    const cfBody = await cfRes.json();
+    assert.equal(cfBody.fileType, "canvas");
+    assert.ok(cfBody.content.includes("hello"));
+
+    const modified = { ...board, nodes: [{ ...board.nodes[0], x: 42 }] };
+    const saveRes = await fetch(`${baseUrl}/api/save-canvas`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: tempCanvasPath, content: JSON.stringify(modified, null, "\t") }),
+    });
+    assert.equal(saveRes.status, 200, "save-canvas should succeed for valid canvas path");
+    const savedText = await fs.readFile(tempCanvasPath, "utf8");
+    assert.ok(savedText.includes("42"), "save-canvas should write new content");
+
+    const outsideRes = await fetch(`${baseUrl}/api/save-canvas`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: path.join(rootAbs, "..", "evil.canvas"), content: "{}" }),
+    });
+    assert.equal(outsideRes.status, 403, "save-canvas must reject paths outside root");
+
+    const wrongExtRes = await fetch(`${baseUrl}/api/save-canvas`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: tempCanvasPath.replace(".canvas", ".md"), content: "{}" }),
+    });
+    assert.equal(wrongExtRes.status, 400, "save-canvas must reject non-canvas extensions");
+    console.log("✓ Test 7 passed: .canvas detected as fileType='canvas' and save endpoint validates path + extension");
+  } finally {
+    await fs.unlink(tempCanvasPath).catch(() => {});
+  }
+
+  // Test 8: /api/config POST dynamic extension update
   const updateRes = await fetch(`${baseUrl}/api/config`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -102,9 +145,9 @@ try {
   const updatedConfig = await updateRes.json();
   assert.ok(updatedConfig.extensions.includes(".customext"));
   assert.ok(!updatedConfig.extensions.includes(".html"), "HTML should be excluded after narrowing down extensions");
-  console.log("✓ Test 7 passed: /api/config POST dynamically updated extensions");
+  console.log("✓ Test 8 passed: /api/config POST dynamically updated extensions");
 
-  // Test 8: D2 rendering endpoint
+  // Test 9: D2 rendering endpoint
   const d2Res = await fetch(`${baseUrl}/api/render/d2`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -148,9 +191,9 @@ try {
     body: JSON.stringify({ code: "missing" }),
   });
   assert.equal(missingRes.status, 503);
-  console.log("✓ Test 8 passed: /api/render/d2 validates input and maps renderer errors");
+  console.log("✓ Test 9 passed: /api/render/d2 validates input and maps renderer errors");
 
-  // Test 9: excess D2 renders wait instead of failing with 429
+  // Test 10: excess D2 renders wait instead of failing with 429
   const fakeBinDir = await fs.mkdtemp(path.join(os.tmpdir(), "vibeview-d2-bin-"));
   const fakeD2Path = path.join(fakeBinDir, "d2");
   const startLogPath = path.join(fakeBinDir, "started.log");
@@ -200,7 +243,7 @@ process.stdin.on("end", () => {
     await fs.writeFile(releasePath, "");
     const responses = await responsePromise;
     assert.deepEqual(responses.map((response) => response.status), Array(6).fill(200));
-    console.log("✓ Test 9 passed: excess D2 renders wait for an available process slot");
+    console.log("✓ Test 10 passed: excess D2 renders wait for an available process slot");
   } finally {
     await queuedServer?.close();
     process.env.PATH = originalPath;

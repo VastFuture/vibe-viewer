@@ -10,7 +10,10 @@ export interface Settings {
   extensions: string;
 }
 
-export const DEFAULT_EXTENSIONS_STR = ".md, .mdx, .html, .htm, .png, .jpg, .jpeg, .gif, .svg, .webp";
+// 空字符串 = 跟随服务端默认扩展名；只有用户显式自定义时才推送 /api/config
+export const DEFAULT_EXTENSIONS_STR = "";
+// 旧版本硬编码在客户端的默认列表，等价于"跟随默认"，加载时迁移为空
+const LEGACY_EXTENSIONS_STR = ".md, .mdx, .html, .htm, .png, .jpg, .jpeg, .gif, .svg, .webp";
 
 export const DEFAULT_SETTINGS: Settings = {
   securityLevel: "allow-all",
@@ -37,7 +40,9 @@ export function loadSettings(): Settings {
       math: typeof obj.math === "boolean" ? obj.math : DEFAULT_SETTINGS.math,
       theme: obj.theme ?? DEFAULT_SETTINGS.theme,
       autoLocate: typeof obj.autoLocate === "boolean" ? obj.autoLocate : DEFAULT_SETTINGS.autoLocate,
-      extensions: typeof obj.extensions === "string" ? obj.extensions : DEFAULT_SETTINGS.extensions,
+      extensions: typeof obj.extensions === "string" && obj.extensions !== LEGACY_EXTENSIONS_STR
+        ? obj.extensions
+        : DEFAULT_SETTINGS.extensions,
     };
   } catch {
     return DEFAULT_SETTINGS;

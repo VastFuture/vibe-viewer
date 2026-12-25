@@ -710,6 +710,7 @@ a:hover {
   align-items: center;
   justify-content: center;
   cursor: grab;
+  touch-action: none;
 }
 .img-viewer__viewport:active {
   cursor: grabbing;

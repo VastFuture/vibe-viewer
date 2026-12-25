@@ -55,6 +55,21 @@ function attachDiagramClicks(container: HTMLElement, onOpen: (svgHtml: string) =
   }
 }
 
+function attachImageClicks(container: HTMLElement, onOpen: (img: HTMLImageElement) => void) {
+  for (const node of container.querySelectorAll("img")) {
+    const img = node as HTMLImageElement;
+    if (img.dataset.zoomBound === "1") continue;
+    img.dataset.zoomBound = "1";
+    img.style.cursor = "zoom-in";
+    img.title = "点击放大（滚轮缩放 / 拖拽平移）";
+    img.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onOpen(img);
+    });
+  }
+}
+
 function svgToImgUrl(raw: string): string {
   const fixed = raw.replace(/var\(--[a-z-]+\)/g, (match) => {
     const map: Record<string, string> = {
@@ -92,6 +107,18 @@ function ImageViewer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef({ active: false, sx: 0, sy: 0, px: 0, py: 0 });
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef({
+    active: false,
+    startDist: 1,
+    startScale: 1,
+    startPan: { x: 0, y: 0 },
+    startMid: { x: 0, y: 0 },
+  });
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
 
   const resetFit = useCallback(() => {
     setScale(1);
@@ -145,22 +172,62 @@ function ImageViewer({
     return () => document.removeEventListener("keydown", onKey);
   }, [fullscreen, onClose, isFullscreen]);
 
-  // 指针拖拽平移
+  // 指针拖拽平移 + 双指捏合缩放
   const onPointerDown = useCallback((e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { active: true, sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y };
-  }, [pan]);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {}
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pts = [...pointersRef.current.values()];
+    if (pts.length === 1) {
+      dragRef.current = { active: true, sx: pts[0].x, sy: pts[0].y, px: panRef.current.x, py: panRef.current.y };
+    } else if (pts.length === 2) {
+      dragRef.current.active = false;
+      const [a, b] = pts;
+      pinchRef.current = {
+        active: true,
+        startDist: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+        startScale: scaleRef.current,
+        startPan: { ...panRef.current },
+        startMid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      };
+    }
+  }, []);
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinchRef.current.active && pointersRef.current.size >= 2) {
+      const [a, b] = [...pointersRef.current.values()];
+      const p = pinchRef.current;
+      const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      setScale(Math.min(10, Math.max(0.1, p.startScale * (dist / p.startDist))));
+      setPan({
+        x: p.startPan.x + (midX - p.startMid.x),
+        y: p.startPan.y + (midY - p.startMid.y),
+      });
+      return;
+    }
     const d = dragRef.current;
     if (!d.active) return;
     setPan({ x: d.px + (e.clientX - d.sx), y: d.py + (e.clientY - d.sy) });
   }, []);
 
-  const endDrag = useCallback(() => {
-    dragRef.current.active = false;
+  const endDrag = useCallback((e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pinchRef.current.active && pointersRef.current.size < 2) {
+      pinchRef.current.active = false;
+    }
+    if (pointersRef.current.size === 1) {
+      const [p] = [...pointersRef.current.values()];
+      dragRef.current = { active: true, sx: p.x, sy: p.y, px: panRef.current.x, py: panRef.current.y };
+    } else if (pointersRef.current.size === 0) {
+      dragRef.current.active = false;
+    }
   }, []);
 
   const effectiveFs = fullscreen || isFullscreen;
@@ -250,6 +317,7 @@ export function Preview({
   const [highlighter, setHighlighter] = useState(null);
   const [hlError, setHlError] = useState<string | null>(null);
   const [fsSvg, setFsSvg] = useState<string | null>(null);
+  const [fsImage, setFsImage] = useState<{ src: string; alt: string } | null>(null);
 
   useEffect(() => {
     let canceled = false;
@@ -295,6 +363,9 @@ export function Preview({
       currentAbsPath,
       securityLevel: settings.securityLevel,
       openMarkdownFile: onOpenFile,
+    });
+    attachImageClicks(el, (img) => {
+      setFsImage({ src: img.currentSrc || img.src, alt: img.alt || "" });
     });
 
     initMermaid(mermaidTheme);
@@ -366,6 +437,16 @@ export function Preview({
           alt="图表全屏预览"
           fullscreen={true}
           onClose={() => setFsSvg(null)}
+          isLight={isLight}
+        />
+      ) : null}
+
+      {fsImage ? (
+        <ImageViewer
+          src={fsImage.src}
+          alt={fsImage.alt}
+          fullscreen={true}
+          onClose={() => setFsImage(null)}
           isLight={isLight}
         />
       ) : null}

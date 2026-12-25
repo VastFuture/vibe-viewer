@@ -8,6 +8,8 @@ import { startServer } from "../dist/server.js";
 
 const fixture = `# D2 Browser E2E
 
+![示例图](pic.svg)
+
 \`\`\`d2
 client: Browser
 server: vibeview
@@ -43,6 +45,11 @@ let server;
 let browser;
 try {
   await fs.writeFile(path.join(rootAbs, "d2-browser-e2e.md"), fixture, "utf8");
+  await fs.writeFile(
+    path.join(rootAbs, "pic.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="teal"/></svg>',
+    "utf8",
+  );
   server = await startServer({ rootAbs });
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -69,7 +76,35 @@ try {
   await page.keyboard.press("Escape");
   await fullscreenImage.waitFor({ state: "detached" });
 
-  console.log("✓ Browser E2E passed: D2 SVG, local error, fullscreen, zoom, and Escape close");
+  await page.locator(".md img").click();
+  const viewedImage = page.locator(".img-viewer__img");
+  await viewedImage.waitFor();
+  await page.locator(".img-viewer__viewport").evaluate((viewport) => {
+    const ev = (type, id, x, y) =>
+      viewport.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: "touch", clientX: x, clientY: y }),
+      );
+    ev("pointerdown", 11, 100, 100);
+    ev("pointerdown", 12, 200, 100);
+    ev("pointermove", 12, 300, 100);
+    ev("pointerup", 11, 100, 100);
+    ev("pointerup", 12, 300, 100);
+  });
+  await page.locator(".img-viewer__zoom-label", { hasText: "200%" }).waitFor();
+  await page.locator(".img-viewer__viewport").evaluate((viewport) => {
+    const ev = (type, id, x, y) =>
+      viewport.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: "touch", clientX: x, clientY: y }),
+      );
+    ev("pointerdown", 21, 100, 100);
+    ev("pointermove", 21, 140, 120);
+    ev("pointerup", 21, 140, 120);
+  });
+  assert.notEqual(await viewedImage.evaluate((el) => el.style.transform), "translate(0px, 0px) scale(2)", "one-finger drag should pan the zoomed image");
+  await page.keyboard.press("Escape");
+  await viewedImage.waitFor({ state: "detached" });
+
+  console.log("✓ Browser E2E passed: D2 SVG, local error, image viewer click, pinch zoom, drag pan, and Escape close");
 } finally {
   await browser?.close();
   await server?.close();
